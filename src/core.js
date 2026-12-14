@@ -20,8 +20,11 @@
    * 常量
    * ------------------------------------------------------------------ */
 
-  /** 评教选项的 value 形如 `1_1` / `2_1`（题号_选项位置），末位 `_1` 即 A 项。 */
+  /** 评教选项的 value 形如 `30_1` / `30_0.75`（题号_权重），权重 1 为最高档。 */
   var POSITIVE_SUFFIX = '_1';
+
+  /** 页面上与评教无关、必须排除的 radio 组名。 */
+  var IGNORED_RADIO_NAMES = ['zcms'];
 
   /** 默认评语（可在面板里改）。 */
   var DEFAULT_COMMENT = '老师授课认真，逻辑清晰，非常有收获。';
@@ -113,26 +116,63 @@
    * ------------------------------------------------------------------ */
 
   /**
-   * 判断某个 radio 是否为“满意项”。
+   * 判断某个 radio 是否为“满意项”，并给出档位权重用于回退排序。
    *
-   * 优先级：
-   *   1. value 以 `_1` 结尾（URP 标准，A 项）
-   *   2. value 恰为 `1` / `A` / `a`
-   *   3. 同组内 value 数值最小者（URP 里 1 代表最高评价）
+   * 真实教务网的 value 形如：
+   *   30_1   30_0.75   30_0.5   30_0.25   30_0
+   *   20_1   20_0.7    20_0.5   20_0
+   *   10_1   10_0.2    10_0
+   * 即「题号_权重」，权重 1 是最高分档（A 项），0 是最低分档。
    *
-   * 返回 { isPositive, rank }，rank 用于第 3 条回退。
+   * 因此回退**必须取权重最大**的选项。取最小会选中 0 分档，
+   * 而教务要求评教总分 > 40，选到 0 分会被判 Less_than_specified_fraction。
    */
   function scoreOption(radio) {
     var raw = radio && radio.value != null ? String(radio.value) : '';
     var value = raw.trim();
-    if (value.slice(-POSITIVE_SUFFIX.length) === POSITIVE_SUFFIX) {
-      return { isPositive: true, rank: 0 };
+
+    // 形如 30_1 / 20_0.75：按权重判档
+    var m = /^(\d+)_([0-9]*\.?[0-9]+)$/.exec(value);
+    if (m) {
+      var weight = parseFloat(m[2]);
+      return {
+        isPositive: weight === 1,
+        rank: isNaN(weight) ? -1 : weight,
+        weight: isNaN(weight) ? -1 : weight,
+        matched: true
+      };
     }
+
+    // 兼容无下划线的写法
     if (value === '1' || value === 'A' || value === 'a') {
-      return { isPositive: true, rank: 0 };
+      return { isPositive: true, rank: 1, weight: 1, matched: true };
     }
-    var num = parseFloat(value.replace(/^.*?(\d+)$/, '$1'));
-    return { isPositive: false, rank: isNaN(num) ? Number.MAX_SAFE_INTEGER : num };
+
+    var num = parseFloat(value);
+    return {
+      isPositive: false,
+      rank: isNaN(num) ? -1 : num,
+      weight: isNaN(num) ? -1 : num,
+      matched: false
+    };
+  }
+
+  /**
+   * 判断某个 radio 是否属于评教题目。
+   *
+   * 真实页面里除了题目，还有「选择周次模式」这类无关 radio（name="zcms"）。
+   * 虽然它通常不在评教表单内，但在详情页上确实是同页元素，
+   * 若无差别扫描会把 value="1" 当成 A 项误勾。
+   */
+  function isQuestionRadio(radio) {
+    if (!radio) return false;
+    var name = radio.name || (radio.getAttribute && radio.getAttribute('name')) || '';
+    if (!name) return false;
+    if (IGNORED_RADIO_NAMES.indexOf(name) >= 0) return false;
+
+    // 题目的 value 必须符合「题号_权重」格式
+    var value = radio.value != null ? String(radio.value).trim() : '';
+    return /^\d+_[0-9]*\.?[0-9]+$/.test(value);
   }
 
   /**
@@ -140,7 +180,7 @@
    *
    * 相比 v1.1 的“把所有 value 以 _1 结尾的都勾上”：
    *   - 分组处理，避免跨题误伤；
-   *   - 组内没有 `_1` 时回退到数值最小项，不会出现整题空白；
+   *   - 组内没有满分项时回退到**权重最大**的可用项（不是最小，最小是 0 分）；
    *   - 勾选同时派发 click/change/input，让页面状态真正更新。
    */
   function selectAllAnswers(doc, win, options) {
@@ -150,7 +190,9 @@
     var order = [];
 
     radios.forEach(function (radio) {
-      var name = radio.name || radio.getAttribute && radio.getAttribute('name') || ('__anon_' + order.length);
+      if (opts.onlyQuestions !== false && !isQuestionRadio(radio)) return;
+      var name = radio.name || (radio.getAttribute && radio.getAttribute('name'));
+      if (!name) return;
       if (!groups[name]) {
         groups[name] = [];
         order.push(name);
@@ -158,13 +200,21 @@
       groups[name].push(radio);
     });
 
-    var report = { groups: 0, changed: 0, skipped: 0, details: [] };
+    var report = { groups: 0, changed: 0, skipped: 0, details: [], totalMax: 0, totalGot: 0 };
 
     order.forEach(function (name) {
       var list = groups[name];
       if (!list || !list.length) return;
       report.groups += 1;
 
+      // 该题满分（用于统计总分，便于判断是否会被“总分过低”拒绝）
+      var maxWeight = list.reduce(function (acc, r) {
+        var w = scoreOption(r).weight;
+        return w > acc ? w : acc;
+      }, 0);
+      report.totalMax += maxWeight;
+
+      // 优先满分项
       var target = null;
       for (var i = 0; i < list.length; i += 1) {
         if (scoreOption(list[i]).isPositive && !disabled(list[i])) {
@@ -173,15 +223,15 @@
         }
       }
 
+      // 回退：取权重最大的可用项（绝不能取最小，那是 0 分档）
       if (!target) {
-        // 回退：同组内数值最小且可用的选项
         var best = null;
-        var bestRank = Infinity;
+        var bestWeight = -Infinity;
         list.forEach(function (radio) {
           if (disabled(radio)) return;
-          var rank = scoreOption(radio).rank;
-          if (rank < bestRank) {
-            bestRank = rank;
+          var w = scoreOption(radio).weight;
+          if (w > bestWeight) {
+            bestWeight = w;
             best = radio;
           }
         });
@@ -205,7 +255,13 @@
       }
 
       report.changed += 1;
-      report.details.push({ name: name, status: 'checked', value: target.value });
+      report.totalGot += scoreOption(target).weight;
+      report.details.push({
+        name: name,
+        status: 'checked',
+        value: target.value,
+        weight: scoreOption(target).weight
+      });
     });
 
     if (opts.verify !== false) {
@@ -213,6 +269,11 @@
         return !groups[name].some(function (r) { return r.checked; });
       });
     }
+
+    // 满分 100 时，低于 40 会被教务拒绝（Less_than_specified_fraction）
+    report.scorePercent = report.totalMax > 0
+      ? Math.round((report.totalGot / report.totalMax) * 100)
+      : null;
 
     return report;
   }
@@ -273,31 +334,89 @@
   /**
    * 返回 index 页上“下一个该点的评估按钮”。
    *
-   * 相比 v1.1 的 `buttons.find(...)`（永远只点第一个）：
-   *   - 支持 button 与 a 两种载体；
-   *   - 跳过“查看 / 已评 / 编辑”；
-   *   - 跳过 visited 里记录过的教师名，从而真正推进到“所有老师”。
+   * 真实列表页结构（已核实）：
+   *   操作 | 问卷名称 | 被评人 | 评估内容 | 是否已评估
+   *   查看 | 2026-2027学年秋季学期中期学生评教 | 刘洋（数学） | 离散数学 | 是
+   *
+   * 未评的行，操作列文本是「评估」；已评的行是「查看」且最后一列为「是」。
+   * 因此优先用「是否已评估」列判定，其次看按钮文字。
    */
   function pickNextEvaluationTarget(doc, visited) {
     var seen = visited || {};
-    var nodes = toArray(doc.querySelectorAll('button')).concat(
-      toArray(doc.querySelectorAll('a'))
-    );
+    var rows = toArray(doc.querySelectorAll('tr'));
+    var candidates = [];
 
-    var candidates = nodes.filter(function (el) {
-      var text = textOf(el);
-      if (!text) return false;
-      var hasMatch = MATCH_BUTTON_WORDS.some(function (w) { return text.indexOf(w) >= 0; });
-      if (!hasMatch) return false;
-      var hasSkip = SKIP_BUTTON_WORDS.some(function (w) { return text.indexOf(w) >= 0; });
-      if (hasSkip) return false;
-      if (disabled(el)) return false;
-      var key = targetKey(el);
-      if (key && seen[key]) return false;
-      return true;
+    rows.forEach(function (row) {
+      var cells = toArray(row.querySelectorAll('td'));
+      if (cells.length < 3) return;
+
+      var btn = row.querySelector('button') || row.querySelector('a');
+      if (!btn || disabled(btn)) return;
+
+      var texts = cells.map(function (c) { return textOf(c); });
+      var btnText = textOf(btn);
+
+      // 优先按「是否已评估」列判断
+      var doneCell = texts[texts.length - 1];
+      var evaluated = /^(是|已评|已完成)$/.test(doneCell);
+
+      // 按钮文字佐证
+      if (/查看|已评|编辑/.test(btnText)) evaluated = true;
+      if (evaluated) return;
+
+      // 必须是"去评教"的入口
+      if (!MATCH_BUTTON_WORDS.some(function (w) { return btnText.indexOf(w) >= 0; })) return;
+
+      var key = rowKey(cells, btn);
+      if (key && seen[key]) return;
+
+      candidates.push({ el: btn, key: key });
     });
 
-    return candidates.length ? candidates[0] : null;
+    if (candidates.length) return candidates[0].el;
+
+    // 回退：表格结构不标准时，按按钮文字找
+    var nodes = toArray(doc.querySelectorAll('button')).concat(toArray(doc.querySelectorAll('a')));
+    var fallback = nodes.filter(function (el) {
+      var t = textOf(el);
+      if (!MATCH_BUTTON_WORDS.some(function (w) { return t.indexOf(w) >= 0; })) return false;
+      if (SKIP_BUTTON_WORDS.some(function (w) { return t.indexOf(w) >= 0; })) return false;
+      if (disabled(el)) return false;
+      var key = targetKey(el);
+      return !(key && seen[key]);
+    })[0];
+
+    return fallback || null;
+  }
+
+  /**
+   * 从一行里取出「被评人」作为唯一标识。
+   *
+   * 真实表格：操作 / 问卷名称 / 被评人 / 评估内容 / 是否已评估
+   * 被评人通常在第 3 列，但为稳妥起见取"看起来像人名"的那一列：
+   * 跳过操作文字、纯数字、纯问卷名。
+   */
+  function rowKey(cells, btn) {
+    var texts = cells
+      .map(function (c) { return textOf(c); })
+      .filter(function (t) {
+        if (!t) return false;
+        if (/^(评估|查看|已评|编辑|删除)$/.test(t)) return false;
+        if (/^[\d.\s]+$/.test(t)) return false;
+        if (/^(是|否)$/.test(t)) return false;
+        return true;
+      });
+
+    // 问卷名称通常含「评教」「问卷」「学年」等词，人名不会
+    var likely = texts.filter(function (t) {
+      return !/评教|问卷|学年|学期|中期|期末/.test(t);
+    });
+
+    if (likely.length) return likely[0];
+    if (texts.length) return texts[0];
+
+    var t = btn ? textOf(btn) : '';
+    return t;
   }
 
   /**
@@ -422,17 +541,40 @@
     return { ok: false, reason: 'no-submit-entry' };
   }
 
-  /** 点击 layui 的确认弹层（“确定”按钮）。 */
+  /**
+   * 点击 layer 的确认弹层。
+   *
+   * 真实页面的确认框由 layer.confirm 生成，按钮文字是「是 / 我再想一下」，
+   * 不是 layui 的 .layui-layer-btn0。所以要按文字匹配，同时兼容 layui 类名。
+   */
   function confirmDialog(doc, win) {
-    var btn =
-      doc.querySelector('.layui-layer-btn0') ||
-      doc.querySelector('.layui-layer-btn .layui-layer-btn0') ||
-      toArray(doc.querySelectorAll('button')).filter(function (b) {
-        return /^(确定|确认|是|OK)$/.test(textOf(b));
-      })[0];
-    if (!btn) return false;
-    dispatch(btn, 'click', win);
-    return true;
+    // 1) layui 的标准确定按钮
+    var known = ['.layui-layer-btn0', '.layui-layer-btn .layui-layer-btn0'];
+    for (var i = 0; i < known.length; i += 1) {
+      var node = doc.querySelector(known[i]);
+      if (node) {
+        dispatch(node, 'click', win);
+        return true;
+      }
+    }
+
+    // 2) 按文字找「是 / 确定 / 确认」
+    //    注意用宽选择器 + 文字过滤，避免依赖复杂的后代选择器
+    var pool = toArray(doc.querySelectorAll('a')).concat(
+      toArray(doc.querySelectorAll('button')),
+      toArray(doc.querySelectorAll('.layui-layer-btn'))
+    );
+
+    var target = pool.filter(function (el) {
+      var t = textOf(el);
+      return /^是$|^确定$|^确认$|^OK$/i.test(t);
+    })[0];
+
+    if (target) {
+      dispatch(target, 'click', win);
+      return true;
+    }
+    return false;
   }
 
   /* ------------------------------------------------------------------ *
@@ -483,16 +625,19 @@
 
   return {
     POSITIVE_SUFFIX: POSITIVE_SUFFIX,
+    IGNORED_RADIO_NAMES: IGNORED_RADIO_NAMES,
     DEFAULT_COMMENT: DEFAULT_COMMENT,
     isIndexPage: isIndexPage,
     isDetailPage: isDetailPage,
     dispatch: dispatch,
     setValue: setValue,
     scoreOption: scoreOption,
+    isQuestionRadio: isQuestionRadio,
     selectAllAnswers: selectAllAnswers,
     fillComment: fillComment,
     getRemainSeconds: getRemainSeconds,
     pickNextEvaluationTarget: pickNextEvaluationTarget,
+    rowKey: rowKey,
     targetKey: targetKey,
     detectTeacherKey: detectTeacherKey,
     submitEvaluation: submitEvaluation,

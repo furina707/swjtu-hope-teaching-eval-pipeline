@@ -1,6 +1,6 @@
 {
   "name": "swjtu-hope-teaching-eval-pipeline",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "西南交通大学希望学院教务网教学评估自动评教 UserScript",
   "private": true,
   "scripts": {

@@ -259,9 +259,21 @@
     log('已勾选 ' + result.changed + '/' + result.groups + ' 题' +
       (result.skipped ? '（' + result.skipped + ' 题无可用选项）' : ''));
 
+    if (result.scorePercent != null) {
+      var scoreMsg = '预计得分 ' + result.scorePercent + '%';
+      if (result.scorePercent <= 40) {
+        log(scoreMsg + '，低于教务要求的 40% 下限，提交会被拒绝', 'err');
+      } else {
+        log(scoreMsg, 'ok');
+      }
+    }
+
     var unchecked = result.unchecked || [];
     if (unchecked.length) {
-      log('仍有 ' + unchecked.length + ' 题未选中，尝试提交可能失败', 'err');
+      log('仍有 ' + unchecked.length + ' 题未选中，提交必定失败', 'err');
+      setStatus('有题目未选中，已暂停');
+      stop('题目未选全');
+      return;
     }
 
     var comment = Core.fillComment(document, window, state.comment);
@@ -325,7 +337,13 @@
     }
 
     navigating = true;
-    var key = Core.targetKey(target);
+    var key = Core.rowKey(
+      Array.prototype.slice.call(
+        (target.closest && target.closest('tr') || { querySelectorAll: function () { return []; } })
+          .querySelectorAll('td')
+      ),
+      target
+    );
     log('进入：' + (key || '未知教师'));
     setStatus('正在打开 ' + (key || '评估页'));
     Core.writeStore(localStorage, Core.RUN_FLAG, true);

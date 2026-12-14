@@ -10,3 +10,9 @@ node_modules/
 Thumbs.db
 .idea/
 .vscode/
+
+# 本地测试用的浏览器配置（含登录态，切勿提交）
+.local-profile/
+
+# 抓取的真实页面副本（含个人信息，切勿提交）
+.probe/

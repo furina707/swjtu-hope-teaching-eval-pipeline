@@ -68,18 +68,18 @@ test('selectAllAnswers：每题都选中 A，且不是全选', () => {
   }
 });
 
-test('selectAllAnswers：没有 _1 选项时回退到数值最小项，不留空白', () => {
+test('selectAllAnswers：没有满分档时回退到权重最大项，不留空白', () => {
   const doc = new Document();
   const form = el(doc, 'form', { parent: doc.body });
-  // 该题只有 2..5，没有 A 项
-  ['1_2', '1_3', '1_4', '1_5'].forEach((v) => {
+  // 该题没有 _1（满分）档
+  ['20_0.7', '20_0.5', '20_0'].forEach((v) => {
     el(doc, 'input', { type: 'radio', name: 'q1', value: v, parent: form });
   });
 
   const report = Core.selectAllAnswers(doc, makeWindow());
   assert.equal(report.changed, 1);
   assert.equal(report.unchecked.length, 0);
-  assert.equal(doc.querySelector('input[name="q1"][value="1_2"]').checked, true);
+  assert.equal(doc.querySelector('input[name="q1"][value="20_0.7"]').checked, true);
 });
 
 test('selectAllAnswers：跳过 disabled 选项', () => {
@@ -316,4 +316,158 @@ test('readVisited 遇到脏数据返回空对象而不是崩溃', () => {
     removeItem() {}
   };
   assert.deepEqual(Core.readVisited(store), {});
+});
+
+/* ============ 以下用例基于 2026-12 对真实教务网的勘察结果 ============ */
+
+/** 真实详情页的题目结构：value 是「题号_权重」，满分档为 _1。 */
+function buildRealDetailDoc() {
+  const doc = new Document();
+  const form = el(doc, 'form', { name: 'StDaForm', parent: doc.body });
+  const questions = [
+    { name: '0000000034', values: ['30_1', '30_0.75', '30_0.5', '30_0.25', '30_0'] },
+    { name: '0000000087', values: ['20_1', '20_0.7', '20_0.5', '20_0'] },
+    { name: '0000000028', values: ['20_1', '20_0.6', '20_0'] },
+    { name: '0000000150', values: ['10_1', '10_0.2', '10_0'] },
+    { name: '0000000017', values: ['20_1', '20_0.7', '20_0.5', '20_0'] }
+  ];
+  questions.forEach((q) => {
+    q.values.forEach((v) => {
+      el(doc, 'input', { type: 'radio', name: q.name, value: v, parent: form });
+    });
+  });
+  el(doc, 'textarea', { name: 'zgpj', parent: form });
+  el(doc, 'span', { id: 'RemainM', text: '1', parent: doc.body });
+  el(doc, 'span', { id: 'RemainS', text: '0', parent: doc.body });
+  // 页面上的无关 radio：「选择周次模式」，在评教表单外
+  const other = el(doc, 'div', { parent: doc.body });
+  ['1', '2', '3'].forEach((v) => {
+    el(doc, 'input', { type: 'radio', name: 'zcms', value: v, parent: other });
+  });
+  return doc;
+}
+
+test('真实结构：scoreOption 按权重判档，_1 为满分项', () => {
+  assert.equal(Core.scoreOption({ value: '30_1' }).isPositive, true);
+  assert.equal(Core.scoreOption({ value: '30_1' }).weight, 1);
+  assert.equal(Core.scoreOption({ value: '30_0.75' }).isPositive, false);
+  assert.equal(Core.scoreOption({ value: '30_0.75' }).weight, 0.75);
+  assert.equal(Core.scoreOption({ value: '20_0' }).weight, 0);
+  assert.equal(Core.scoreOption({ value: '10_0.2' }).weight, 0.2);
+});
+
+test('真实结构：isQuestionRadio 排除 zcms 等无关 radio', () => {
+  assert.equal(Core.isQuestionRadio({ name: 'zcms', value: '1' }), false);
+  assert.equal(Core.isQuestionRadio({ name: '0000000017', value: '20_1' }), true);
+});
+
+test('真实结构：5 题全部选中满分项，得分 100%', () => {
+  const doc = buildRealDetailDoc();
+  const report = Core.selectAllAnswers(doc, makeWindow());
+
+  assert.equal(report.groups, 5, '只应统计 5 道评教题，不含 zcms');
+  assert.equal(report.changed, 5);
+  assert.equal(report.scorePercent, 100);
+  assert.deepEqual(report.unchecked, []);
+
+  const groups = ['0000000034', '0000000087', '0000000028', '0000000150', '0000000017'];
+  groups.forEach((name) => {
+    const checked = doc.querySelectorAll('input[name="' + name + '"]').filter((r) => r.checked);
+    assert.equal(checked.length, 1);
+    assert.ok(/_1$/.test(checked[0].value), name + ' 应选中满分档，实际 ' + checked[0].value);
+  });
+});
+
+test('真实结构：zcms 组不应被勾选（回归）', () => {
+  const doc = buildRealDetailDoc();
+  Core.selectAllAnswers(doc, makeWindow());
+  const zcms = doc.querySelectorAll('input[name="zcms"]').filter((r) => r.checked);
+  assert.equal(zcms.length, 0, '「选择周次模式」不是评教题，不应被改动');
+});
+
+test('真实结构：某题满分档被禁用时，回退到权重最大的项而非 0 分档', () => {
+  const doc = new Document();
+  const form = el(doc, 'form', { name: 'StDaForm', parent: doc.body });
+  el(doc, 'input', { type: 'radio', name: 'q1', value: '30_1', disabled: true, parent: form });
+  ['30_0.75', '30_0.5', '30_0.25', '30_0'].forEach((v) => {
+    el(doc, 'input', { type: 'radio', name: 'q1', value: v, parent: form });
+  });
+
+  Core.selectAllAnswers(doc, makeWindow());
+  const checked = doc.querySelectorAll('input[name="q1"]').filter((r) => r.checked);
+  assert.equal(checked.length, 1);
+  assert.equal(checked[0].value, '30_0.75',
+    '禁用满分档后必须回退到次高档，绝不能选 30_0（0 分）');
+});
+
+test('真实结构：满分基准取该组最高档，全部选满即 100%', () => {
+  const doc = new Document();
+  const form = el(doc, 'form', { name: 'StDaForm', parent: doc.body });
+  // 只有低分档可选（模拟满分档缺失的极端情况）
+  ['30_0.5', '30_0.25', '30_0'].forEach((v) => {
+    el(doc, 'input', { type: 'radio', name: 'q1', value: v, parent: form });
+  });
+  const report = Core.selectAllAnswers(doc, makeWindow());
+  // 该组最高档是 0.5，选到它就等于拿满这一题
+  assert.equal(report.scorePercent, 100);
+  assert.equal(doc.querySelector('input[name="q1"][value="30_0.5"]').checked, true);
+});
+
+test('真实列表页结构：按「是否已评估」列挑选未评行', () => {
+  const doc = new Document();
+  const table = el(doc, 'table', { parent: doc.body });
+  const tbody = el(doc, 'tbody', { parent: table });
+
+  const rows = [
+    { op: '查看', qn: '2026-2027学年秋季学期中期学生评教', who: '刘洋（数学）', course: '离散数学', done: '是' },
+    { op: '查看', qn: '2026-2027学年秋季学期中期学生评教', who: '蒋娇', course: '家庭投资理财', done: '是' },
+    { op: '评估', qn: '2026-2027学年秋季学期中期学生评教', who: '张兰', course: '大学英语Ⅲ', done: '否' }
+  ];
+
+  rows.forEach((r) => {
+    const tr = el(doc, 'tr', { parent: tbody });
+    [r.op, r.qn, r.who, r.course, r.done].forEach((text) => {
+      el(doc, 'td', { text, parent: tr });
+    });
+    // 操作列按钮其实是第一个 td 里的
+    const firstTd = tr.childNodes[0];
+    el(doc, 'button', { text: r.op, parent: firstTd });
+  });
+
+  const btn = Core.pickNextEvaluationTarget(doc, {});
+  assert.ok(btn, '应找到未评的那一行');
+  assert.equal(btn.textContent, '评估');
+
+  const cells = btn.closest('tr').querySelectorAll('td');
+  assert.equal(Core.rowKey(cells, btn), '张兰', '应取被评人列而非问卷名或序号');
+});
+
+test('真实列表页结构：全部已评时返回 null', () => {
+  const doc = new Document();
+  const table = el(doc, 'table', { parent: doc.body });
+  const tbody = el(doc, 'tbody', { parent: table });
+  [1, 2].forEach((i) => {
+    const tr = el(doc, 'tr', { parent: tbody });
+    const opTd = el(doc, 'td', { parent: tr });
+    el(doc, 'button', { text: '查看', parent: opTd });
+    ['2026-2027学年秋季学期中期学生评教', '刘洋' + i, '离散数学', '是'].forEach((t) => {
+      el(doc, 'td', { text: t, parent: tr });
+    });
+  });
+
+  assert.equal(Core.pickNextEvaluationTarget(doc, {}), null);
+});
+
+test('真实提交框：确认按钮文字是「是」', () => {
+  const doc = new Document();
+  const layer = el(doc, 'div', { class: 'layui-layer', parent: doc.body });
+  const btnBox = el(doc, 'div', { class: 'layui-layer-btn', parent: layer });
+  const yes = el(doc, 'a', { text: '是', parent: btnBox });
+  el(doc, 'a', { text: '我再想一下', parent: btnBox });
+
+  const clicked = [];
+  yes.addEventListener('click', () => clicked.push(1));
+
+  assert.equal(Core.confirmDialog(doc, makeWindow()), true);
+  assert.equal(clicked.length, 1);
 });
