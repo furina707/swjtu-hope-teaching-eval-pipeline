@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         西南交通大学希望学院教务网教学评估流水线
 // @namespace    https://scriptcat.org/zh-CN/script-show-page/4956
-// @version      1.2.1
+// @version      1.3.0
 // @description  进入教学评估自动选 A、自动填评语、倒计时结束自动提交，并依次完成所有教师。有问题可以联系我 993264636
 // @author       furina707
 // @match        *://119.6.110.75:9007/student/teachingEvaluation/evaluation/index*
@@ -58,6 +58,30 @@
 
   function isDetailPage(href) {
     return /\/student\/teachingEvaluation\/teachingEvaluation\/evaluationPage/i.test(String(href || ''));
+  }
+
+  /**
+   * 判断当前是否已经掉回登录页。
+   *
+   * 教务网的 session 由服务端 JSESSIONID 控制，页面内没有任何心跳/保活，
+   * 停留过久或服务端超时后会直接跳转 /login。脚本必须能识别这种情况，
+   * 否则会继续在登录页上找按钮、空转，甚至误判成“全部完成”。
+   *
+   * 三重判据：URL 含 /login、页面上有密码框、标题是“登录”。
+   */
+  function isLoginPage(href, doc) {
+    var url = String(href || '');
+    if (/\/login(\?|$|\/)/i.test(url)) return true;
+
+    var d = doc || (typeof document !== 'undefined' ? document : null);
+    if (!d) return false;
+
+    try {
+      if (d.querySelector && d.querySelector('input[type="password"]')) return true;
+      if (d.title && /^\s*登录\s*$/.test(String(d.title))) return true;
+    } catch (err) { /* 忽略 */ }
+
+    return false;
   }
 
   /* ------------------------------------------------------------------ *
@@ -642,6 +666,7 @@
     DEFAULT_COMMENT: DEFAULT_COMMENT,
     isIndexPage: isIndexPage,
     isDetailPage: isDetailPage,
+    isLoginPage: isLoginPage,
     dispatch: dispatch,
     setValue: setValue,
     scoreOption: scoreOption,
@@ -873,6 +898,7 @@
       clearInterval(state.timer);
       state.timer = null;
     }
+    stopKeepAlive();
     Core.clearRunFlag(localStorage);
     syncButtons();
     setHeadState('gray');
@@ -887,6 +913,7 @@
       clearInterval(state.timer);
       state.timer = null;
     }
+    stopKeepAlive();
     Core.clearRunFlag(localStorage);
     syncButtons();
     setStatus(reason);
@@ -897,7 +924,49 @@
   function tick() {
     if (state.timer) clearInterval(state.timer);
     state.timer = setInterval(step, 1000);
+    startKeepAlive();
     step();
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 会话保活
+   * ------------------------------------------------------------------ */
+
+  var KEEPALIVE_MS = 4 * 60 * 1000;   // 4 分钟一次
+  var keepAliveTimer = null;
+
+  /**
+   * 定期触摸一个受保护的轻量页面，让服务端续期 JSESSIONID。
+   *
+   * 教务网的 session 时效由服务端控制（页面内没有心跳），
+   * 停留过久会被踢回登录页。评教一位老师要等 120 秒倒计时，
+   * 连续评多位老师时累计时间可能触及超时，所以运行期间必须保活。
+   *
+   * 用 fetch + no-store，失败不抛错，交给 step() 的掉线检测兜底。
+   */
+  function startKeepAlive() {
+    stopKeepAlive();
+    keepAliveTimer = setInterval(function () {
+      if (!state.running) return;
+      try {
+        fetch('/student/teachingEvaluation/evaluation/index', {
+          method: 'GET',
+          cache: 'no-store',
+          credentials: 'same-origin'
+        }).then(function (r) {
+          if (r && r.redirected) {
+            log('保活请求被重定向，登录可能已过期', 'err');
+          }
+        }).catch(function () { /* 网络抖动忽略 */ });
+      } catch (err) { /* 忽略 */ }
+    }, KEEPALIVE_MS);
+  }
+
+  function stopKeepAlive() {
+    if (keepAliveTimer) {
+      clearInterval(keepAliveTimer);
+      keepAliveTimer = null;
+    }
   }
 
   var detailDone = false;
@@ -905,6 +974,14 @@
 
   function step() {
     if (!state.running) return;
+
+    // 掉线检查必须放在最前面：session 过期后页面会跳回 /login，
+    // 此时任何“找按钮/勾选项”的动作都是无意义的空转。
+    if (Core.isLoginPage(location.href, document)) {
+      onSessionLost();
+      return;
+    }
+
     try {
       if (Core.isDetailPage(location.href)) {
         stepDetail();
@@ -915,6 +992,44 @@
       }
     } catch (err) {
       log('异常：' + (err && err.message || err), 'err');
+    }
+  }
+
+  /**
+   * 检测到掉线：停止运行、保留进度、提示用户重新登录。
+   *
+   * 已评记录保留在 localStorage 里，重新登录后再点「开始」会从断点继续，
+   * 不会把已经评过的老师重复评一遍。
+   */
+  function onSessionLost() {
+    state.running = false;
+    if (state.timer) {
+      clearInterval(state.timer);
+      state.timer = null;
+    }
+    stopKeepAlive();
+    Core.clearRunFlag(localStorage);
+    syncButtons();
+    setHeadState('err');
+
+    var visitedCount = Object.keys(Core.readVisited(localStorage)).length;
+    setStatus('登录已过期，请重新登录');
+    log('检测到已跳回登录页，已暂停', 'err');
+    log('已评 ' + visitedCount + ' 位，重新登录后点「开始」可接着评', 'err');
+
+    // 在登录页上放一个醒目提示
+    if (!document.getElementById('ae-relogin-tip')) {
+      var tip = document.createElement('div');
+      tip.id = 'ae-relogin-tip';
+      tip.textContent = '自动评教已暂停：登录过期，请重新登录后回到评教页点「开始」（已完成 ' +
+        visitedCount + ' 位，不会重复）';
+      tip.style.cssText = [
+        'position:fixed;left:50%;top:16px;transform:translateX(-50%)',
+        'z-index:2147483647;padding:10px 18px;border-radius:8px',
+        'background:#e53935;color:#fff;font:13px/1.5 system-ui,"Microsoft YaHei",sans-serif',
+        'box-shadow:0 4px 16px rgba(0,0,0,.25);max-width:80vw;text-align:center'
+      ].join(';');
+      document.body.appendChild(tip);
     }
   }
 
@@ -1027,6 +1142,17 @@
 
   function boot() {
     createPanel();
+
+    // 掉线落地：已经在登录页，就别再自动跑了，直接提示
+    if (Core.isLoginPage(location.href, document)) {
+      var visitedWhenLost = Object.keys(Core.readVisited(localStorage)).length;
+      if (visitedWhenLost > 0) {
+        onSessionLost();
+        return;
+      }
+      setStatus('请先登录教务网');
+      return;
+    }
 
     // v1.1 那个 localStorage 标记只作本次流水线内的“接力棒”，
     // 每次页面加载都会重新校验，流水线结束后立即清除，不会无限自动运行。

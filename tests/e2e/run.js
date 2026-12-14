@@ -179,6 +179,42 @@ async function testResume(browser) {
 
 /* ------------------------------------------------------------------ */
 
+async function testSessionLost(browser) {
+  console.log('\n[用例] session 过期：页面跳回登录页时应暂停而非空转');
+
+  await browser.goto(INDEX_URL, { waitMs: 800 });
+  await browser.eval('localStorage.clear()');
+  await browser.eval('localStorage.setItem("auto_eval_visited", JSON.stringify({"已评老师":1}))');
+
+  // 直接落到登录页，模拟 session 过期后的跳转
+  await browser.goto(ORIGIN + '/login', { waitMs: 1500 });
+
+  const hasPanel = await browser.eval('!!document.getElementById("auto-eval-panel")');
+  assert('登录页也注入了面板', hasPanel);
+
+  const tip = await browser.eval('!!document.getElementById("ae-relogin-tip")');
+  assert('登录页显示了过期提示条', tip);
+
+  const status = await browser.eval('document.getElementById("ae-status")?.textContent || ""');
+  assert('状态提示登录过期', /登录|过期/.test(status), status);
+
+  const visited = await browser.eval('JSON.parse(localStorage.getItem("auto_eval_visited") || "{}")');
+  assert('已评进度被保留（重新登录后不会重复评）', Object.keys(visited).length === 1,
+    Object.keys(visited).join(','));
+
+  // 运行标记应被清掉，避免在登录页上继续跑
+  const flag = await browser.eval('localStorage.getItem("auto_eval_running")');
+  assert('登录页上清除了运行标记', flag === null, 'flag=' + flag);
+
+  // 点击「开始」也不应在登录页上跑起来
+  const before = await browser.eval('document.getElementById("ae-status")?.textContent || ""');
+  await sleep(1500);
+  const after = await browser.eval('document.getElementById("ae-status")?.textContent || ""');
+  assert('登录页上没有开始空转', before === after, `"${after}"`);
+}
+
+/* ------------------------------------------------------------------ */
+
 async function run() {
   const headsup = process.argv.includes('--heads-up');
   const v12Source = stripMeta(fs.readFileSync(DIST, 'utf8'));
@@ -207,6 +243,7 @@ async function run() {
     });
     await testV12Pipeline(b12);
     await testResume(b12);
+    await testSessionLost(b12);
   } finally {
     await b12.close();
   }

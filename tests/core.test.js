@@ -471,3 +471,37 @@ test('真实提交框：确认按钮文字是「是」', () => {
   assert.equal(Core.confirmDialog(doc, makeWindow()), true);
   assert.equal(clicked.length, 1);
 });
+
+/* ============ session 过期（掉回登录页）检测 ============ */
+
+test('isLoginPage：URL 命中 /login', () => {
+  assert.equal(Core.isLoginPage('http://119.6.110.75:9007/login', null), true);
+  assert.equal(Core.isLoginPage('http://119.6.110.75:9007/login?error=1', null), true);
+});
+
+test('isLoginPage：评教页不算登录页', () => {
+  assert.equal(
+    Core.isLoginPage('http://119.6.110.75:9007/student/teachingEvaluation/evaluation/index', null),
+    false
+  );
+  assert.equal(
+    Core.isLoginPage('http://119.6.110.75:9007/student/teachingEvaluation/teachingEvaluation/evaluationPage', null),
+    false
+  );
+});
+
+test('isLoginPage：靠密码框识别（URL 未变但已被踢回登录）', () => {
+  const doc = new Document();
+  el(doc, 'input', { type: 'password', parent: doc.body });
+  assert.equal(Core.isLoginPage('http://119.6.110.75:9007/student/x', doc), true);
+});
+
+test('isLoginPage：靠标题识别', () => {
+  const doc = new Document();
+  doc.title = '登录';
+  assert.equal(Core.isLoginPage('http://119.6.110.75:9007/student/x', doc), true);
+
+  const doc2 = new Document();
+  doc2.title = '学生评估问卷列表';
+  assert.equal(Core.isLoginPage('http://119.6.110.75:9007/student/x', doc2), false);
+});

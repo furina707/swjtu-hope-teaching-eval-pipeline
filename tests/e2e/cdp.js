@@ -181,6 +181,8 @@ async function installInterception(client, { fixturesDir, injectedScript }) {
       file = 'evaluationPage.html';
     } else if (/\/student\/teachingEvaluation\/evaluation\/index/.test(p) || /\/index\.html$/.test(p) || p === '/') {
       file = 'index.html';
+    } else if (/\/login/.test(p)) {
+      file = 'login.html';
     }
 
     if (!file) {
