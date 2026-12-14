@@ -1,0 +1,12 @@
+# 依赖
+node_modules/
+
+# 构建产物（如需分发请手动放开）
+dist/
+
+# 临时文件
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
