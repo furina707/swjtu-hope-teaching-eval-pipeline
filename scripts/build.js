@@ -46,12 +46,21 @@ function main() {
   }
 
   fs.mkdirSync(DIST, { recursive: true });
-  const outName = '西南交通大学希望学院教务网教学评估流水线.user.js';
-  const outPath = path.join(DIST, outName);
-  fs.writeFileSync(outPath, bundle, 'utf8');
+
+  // 两个产物：
+  //  - 中文名方便人工下载识别
+  //  - ASCII 名给 ScriptCat「源代码同步」用，raw 直链干净、不含百分号编码
+  const outputs = [
+    '西南交通大学希望学院教务网教学评估流水线.user.js',
+    'swjtu-hope-eval-pipeline.user.js'
+  ];
+  for (const outName of outputs) {
+    fs.writeFileSync(path.join(DIST, outName), bundle, 'utf8');
+  }
 
   const kb = (Buffer.byteLength(bundle, 'utf8') / 1024).toFixed(1);
-  console.log(`[build] v${version} -> dist/${outName} (${kb} KB)`);
+  console.log(`[build] v${version} -> dist/ (${kb} KB)`);
+  outputs.forEach((n) => console.log(`        dist/${n}`));
 }
 
 main();

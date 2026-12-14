@@ -1,8 +1,8 @@
 # 依赖
 node_modules/
 
-# 构建产物（如需分发请手动放开）
-dist/
+# 构建产物需要入库：ScriptCat「源代码同步」直接读取仓库里的 raw 文件
+# （dist/ 不要加进 .gitignore）
 
 # 临时文件
 *.log
