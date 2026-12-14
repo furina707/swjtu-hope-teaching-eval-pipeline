@@ -41,12 +41,32 @@ reference/          原 v1.1 源码存档
 ## 开发
 
 ```bash
-npm test     # 跑单元测试
+npm test        # 23 个单元测试（自带最小 DOM 桩件，无需 jsdom）
 npm run build   # 产出 dist/*.user.js
-npm run check   # 测试 + 构建
+npm run e2e     # 真实 Chrome 端到端测试（无头）
+npm run e2e:watch   # 同上，但显示浏览器窗口，便于肉眼观察
+npm run check   # 单测 + 构建 + 端到端
 ```
 
-无第三方依赖，只需要 Node.js。
+无第三方依赖，只需要 Node.js（端到端测试另需本机装有 Chrome 或 Edge）。
+
+### 端到端测试怎么跑的
+
+`tests/fixtures/` 里是仿真教务网页面：
+
+- `index.html` —— 列表页，三位教师，点击「评估」跳转
+- `evaluationPage.html` —— 详情页，4 道题、倒计时、`toEvaluation()` 提交
+
+关键在于仿真页**复刻了真实页面的严格校验**：页面用 `addEventListener` 绑定
+`change`/`input`，只有事件真的派发了，内部 `state` 才会更新；提交时若
+`state.answers` 为空或没选 A，会被直接拒绝并给出原因。
+
+`tests/e2e/cdp.js` 用 Node 内置 WebSocket 直连 Chrome DevTools 协议，
+不需要 puppeteer，并通过请求拦截把假域名 `119.6.110.75:9007` 映射到本地
+fixture 文件、顺带注入脚本。
+
+同一套仿真页会分别跑 v1.1 和 v1.2 做对照：v1.1 预期被拒绝
+（「有 4 题未作答 / 评语为空」），v1.2 预期全部通过。
 
 ## 安装
 

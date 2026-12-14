@@ -202,6 +202,23 @@ test('pickNextEvaluationTarget：跳过已评/禁用按钮', () => {
   assert.equal(Core.targetKey(Core.pickNextEvaluationTarget(doc, {})), '王五');
 });
 
+test('targetKey：不把序号列当成教师名（真实列表页回归）', () => {
+  const doc = new Document();
+  const table = el(doc, 'table', { parent: doc.body });
+  ['张三', '李四'].forEach((name, i) => {
+    const tr = el(doc, 'tr', { parent: table });
+    el(doc, 'td', { text: String(i + 1), parent: tr });   // 序号列
+    el(doc, 'td', { text: name, parent: tr });            // 姓名列
+    el(doc, 'td', { text: '高等数学', parent: tr });      // 课程列
+    const opTd = el(doc, 'td', { parent: tr });
+    el(doc, 'button', { text: '评估', parent: opTd });
+  });
+
+  const buttons = doc.querySelectorAll('button');
+  assert.equal(Core.targetKey(buttons[0]), '张三');
+  assert.equal(Core.targetKey(buttons[1]), '李四');
+});
+
 test('detectTeacherKey：优先取教师名容器', () => {
   const doc = new Document();
   el(doc, 'div', { id: 'teacherName', text: '赵老师', parent: doc.body });

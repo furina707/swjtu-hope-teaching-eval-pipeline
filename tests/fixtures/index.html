@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>教学评估 - 列表</title>
+<style>
+  body { font-family: "Microsoft YaHei", system-ui, sans-serif; padding: 24px; background: #f5f6f7; }
+  table { width: 100%; max-width: 860px; margin: 0 auto; border-collapse: collapse; background: #fff; }
+  th, td { padding: 10px 14px; border-bottom: 1px solid #eee; font-size: 14px; text-align: left; }
+  th { background: #fafafa; color: #666; font-weight: 600; }
+  button { padding: 5px 16px; border: 1px solid #1976d2; border-radius: 4px;
+           background: #fff; color: #1976d2; cursor: pointer; font-size: 13px; }
+  button.view { border-color: #bbb; color: #999; }
+</style>
+</head>
+<body>
+<table>
+  <thead>
+    <tr><th>序号</th><th>教师姓名</th><th>课程</th><th>操作</th></tr>
+  </thead>
+  <tbody id="rows"></tbody>
+</table>
+
+<script>
+/* 仿真 URP 评教列表页。
+ * 支持 ?done=张三,李四 让对应教师显示成「查看」，模拟已评状态。 */
+var TESTS = (function () {
+  var q = new URLSearchParams(location.search);
+  var done = (q.get('done') || '').split(',').filter(Boolean);
+
+  var teachers = [
+    { name: '张三', course: '高等数学' },
+    { name: '李四', course: '大学英语' },
+    { name: '王五', course: '数据结构' }
+  ];
+
+  var tbody = document.getElementById('rows');
+  teachers.forEach(function (t, i) {
+    var tr = document.createElement('tr');
+    var evaluated = done.indexOf(t.name) >= 0;
+    tr.innerHTML =
+      '<td>' + (i + 1) + '</td>' +
+      '<td>' + t.name + '</td>' +
+      '<td>' + t.course + '</td>' +
+      '<td><button class="' + (evaluated ? 'view' : 'eval') + '">' +
+        (evaluated ? '查看' : '评估') + '</button></td>';
+    var btn = tr.querySelector('button');
+    if (!evaluated) {
+      btn.addEventListener('click', function () {
+        // 必须用教务网的真实绝对路径，否则跳转后的 URL 不再匹配
+        // /student/teachingEvaluation/teachingEvaluation/evaluationPage
+        location.href = '/student/teachingEvaluation/teachingEvaluation/evaluationPage'
+          + '?teacherName=' + encodeURIComponent(t.name) + '&cd=2';
+      });
+    }
+    tbody.appendChild(tr);
+  });
+
+  window.__teachers = teachers;
+})();
+</script>
+</body>
+</html>

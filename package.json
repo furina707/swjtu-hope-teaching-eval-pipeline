@@ -6,7 +6,9 @@
   "scripts": {
     "build": "node scripts/build.js",
     "test": "node --test tests/",
-    "check": "npm run test && npm run build"
+    "e2e": "node scripts/build.js && node tests/e2e/run.js",
+    "e2e:watch": "node scripts/build.js && node tests/e2e/run.js --heads-up",
+    "check": "npm run test && npm run e2e"
   },
   "keywords": ["userscript", "scriptcat", "tampermonkey", "评教"],
   "license": "MIT"

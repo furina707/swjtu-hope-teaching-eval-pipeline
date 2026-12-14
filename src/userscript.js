@@ -358,9 +358,9 @@
       setStatus('点击「开始」逐位自动评教');
     }
 
-    window.addEventListener('beforeunload', function () {
-      if (!state.running) Core.clearRunFlag(localStorage);
-    });
+    // 注意：这里**不要**在 beforeunload 里清除接力标记。
+    // 流水线正是靠这个标记跨页面传递的，页面正常跳转时清掉它，
+    // 下一位教师就接不上力了（stop/finish 已经负责收尾清理）。
   }
 
   if (document.readyState === 'loading') {

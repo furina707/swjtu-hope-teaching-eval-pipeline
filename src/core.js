@@ -301,15 +301,38 @@
   }
 
   /**
-   * 生成稳定的教师标识：优先用同一行里的姓名文本，退化为按钮文本。
+   * 生成稳定的教师标识：从所在行里挑出“教师姓名”那一格。
+   *
+   * 不能直接取第一个 td —— 列表页首列通常是序号(1/2/3)，
+   * 取错会让所有教师共用一个 key，流水线就卡在同一位老师上。
+   * 策略：排除承载操作按钮的格子、排除纯数字，取剩下的第一个。
    */
   function targetKey(el) {
     if (!el) return '';
     var row = el.closest ? el.closest('tr') : null;
-    var nameNode = row && row.querySelector ? row.querySelector('td') : null;
-    var name = nameNode ? textOf(nameNode) : '';
-    if (!name && el.id !== 'auto-eval-panel' && !isContainer(el)) name = textOf(el);
-    return name ? name.replace(/\s+/g, '') : '';
+    if (row) {
+      var cells = toArray(row.querySelectorAll('td'));
+      for (var i = 0; i < cells.length; i += 1) {
+        var cell = cells[i];
+        if (!textOf(cell)) continue;
+        if (isActionCell(cell, el)) continue;
+        var text = textOf(cell);
+        if (/^[\d.、\s]+$/.test(text)) continue;
+        return text;
+      }
+    }
+    if (!isContainer(el)) return textOf(el);
+    return '';
+  }
+
+  function isActionCell(cell, btn) {
+    if (cell === btn) return true;
+    // 格子本身就是按钮/a 的容器，或里面还有别的按钮
+    if (cell.querySelectorAll) {
+      if (cell.querySelectorAll('button').length) return true;
+      if (cell.querySelectorAll('a').length) return true;
+    }
+    return false;
   }
 
   function isContainer(el) {
@@ -320,7 +343,8 @@
   /**
    * 从详情页上识别教师姓名，用于记录“已评”，避免重复进入同一位教师。
    *
-   * 依次尝试：常见的教师信息容器 -> 页面标题 -> URL 参数 -> 时间戳兜底。
+   * 顺序很重要：URL 参数必须排在 doc.title 之前。标题通常是“教学评估”这类
+   * 通用文案，若先取标题，所有教师会被记成同一个 key，流水线就推进不下去。
    */
   function detectTeacherKey(doc, href) {
     var selectors = [
@@ -333,14 +357,21 @@
       if (text) return text;
     }
 
+    var query = String(href || '').split('?')[1] || '';
+    var hit = /(?:teacherName|jsxm|teacherId|evaluationId|jxb_id)=([^&]+)/.exec(query);
+    if (hit) {
+      try { return decodeURIComponent(hit[1]); } catch (err) { return hit[1]; }
+    }
+
     var title = doc.title ? String(doc.title) : '';
     var m = title.match(/[（(]([^（）()]{2,20})[）)]/);
     if (m) return m[1].replace(/\s+/g, '');
-    if (title) return title.replace(/\s+/g, '').slice(0, 30);
 
-    var query = String(href || '').split('?')[1] || '';
-    var hit = /(?:teacherName|jsxm|teacherId|evaluationId)=([^&]+)/.exec(query);
-    if (hit) return decodeURIComponent(hit[1]);
+    // 标题若只是通用文案（如“教学评估”），不能作为唯一标识
+    var normalized = title.replace(/\s+/g, '');
+    if (normalized && normalized.length <= 12 && !/教学评估|评价|评教/.test(normalized)) {
+      return normalized;
+    }
 
     return 'detail-' + Date.now();
   }

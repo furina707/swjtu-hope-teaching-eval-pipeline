@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>教学评估</title>
+<style>
+  body { font-family: "Microsoft YaHei", system-ui, sans-serif; margin: 0; padding: 20px; background: #f5f6f7; }
+  .wrap { max-width: 900px; margin: 0 auto; background: #fff; padding: 20px 24px; border-radius: 8px; }
+  h2 { margin: 0 0 6px; font-size: 18px; }
+  .meta { color: #888; font-size: 13px; margin-bottom: 16px; }
+  .timer { color: #e53935; font-weight: bold; }
+  .q { border-bottom: 1px dashed #e0e0e0; padding: 12px 0; }
+  .q .title { font-size: 14px; margin-bottom: 8px; }
+  .q label { margin-right: 22px; font-size: 14px; cursor: pointer; }
+  textarea { width: 100%; height: 80px; box-sizing: border-box; margin-top: 12px;
+             border: 1px solid #ccc; border-radius: 4px; padding: 8px; font-family: inherit; }
+  .btns { margin-top: 16px; }
+  .btns button { padding: 8px 22px; border: 0; border-radius: 4px; background: #1976d2;
+                 color: #fff; font-size: 14px; cursor: pointer; }
+  #result { margin-top: 14px; padding: 10px; border-radius: 4px; font-size: 13px;
+            background: #e8f5e9; color: #2e7d32; white-space: pre-wrap; }
+  #result.err { background: #ffebee; color: #c62828; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h2>教学评估 - <span id="teacherName"></span></h2>
+  <div class="meta">
+    教师工号：<span id="teacherId"></span>　
+    剩余时间：<span class="timer"><span id="RemainM">0</span>分<span id="RemainS">5</span>秒</span>
+  </div>
+
+  <form id="pjForm"></form>
+
+  <textarea name="zgpj" placeholder="请输入评语"></textarea>
+
+  <div class="btns">
+    <button type="button" onclick="toEvaluation('save')">保存</button>
+    <button type="button" onclick="toEvaluation('submit')">提交</button>
+  </div>
+
+  <div id="result"></div>
+</div>
+
+<script>
+/* ===================== 仿真 URP 前端 =====================
+ * 关键点：页面用 addEventListener 绑定了 radio 的 change / textarea 的 input。
+ * 如果脚本只是 el.checked = true 或 el.value = 'x' 而不派发事件，
+ * 页面内部状态就不会更新 —— 这正是 v1.1 提交空答案的原因。
+ * 本页把这种情况显式判定为失败，让缺陷无法被“看起来成功”掩盖。
+ */
+
+var TESTS = (function () {
+  var q = new URLSearchParams(location.search);
+  var n = parseInt(q.get('q') || '4', 10);
+  var optCount = parseInt(q.get('opt') || '5', 10);
+  var hunt = q.get('hunt');           // 题目结构变体
+  var countdown = parseInt(q.get('cd') || '5', 10);
+
+  var items = [
+    '老师教学态度认真，备课充分',
+    '讲课逻辑清晰，重点突出',
+    '注重互动，能及时答疑',
+    '作业布置合理，批改认真',
+    '总体评价'
+  ];
+
+  var form = document.getElementById('pjForm');
+  var html = '';
+  for (var i = 1; i <= n; i++) {
+    html += '<div class="q"><div class="title">' + i + '. ' + (items[i - 1] || '题目' + i) + '</div>';
+
+    // 变体：某一题没有 A 选项（只有 2..5）
+    var start = (hunt === 'noA' && i === 2) ? 2 : 1;
+
+    for (var o = start; o <= start + optCount - 1; o++) {
+      var val = i + '_' + o;
+      var dis = (hunt === 'disabled' && i === 1 && o === 1) ? ' disabled' : '';
+      html += '<label><input type="radio" name="pj0' + i + '" value="' + val + '"' + dis + '> ' +
+              optionLabel(o) + '</label>';
+    }
+    html += '</div>';
+  }
+  form.innerHTML = html;
+
+  function optionLabel(o) {
+    return { 1: 'A 非常满意', 2: 'B 满意', 3: 'C 一般', 4: 'D 不满意', 5: 'E 很不满意' }[o] || ('选项' + o);
+  }
+
+  /* ---- 页面内部状态：只有收到事件才会更新 ---- */
+  var state = { answers: {}, comment: '' };
+  var form$ = {};
+
+  document.querySelectorAll('input[type=radio]').forEach(function (r) {
+    r.addEventListener('change', function () {
+      state.answers[r.name] = r.value;
+    });
+    r.addEventListener('click', function () {
+      state.answers[r.name] = r.value;
+      form$[r.name] = r.value;
+    });
+  });
+
+  var ta = document.querySelector('textarea[name=zgpj]');
+  ta.addEventListener('input', function () { state.comment = ta.value; });
+  ta.addEventListener('change', function () { state.comment = ta.value; });
+  ta.addEventListener('blur', function () { state.comment = ta.value; });
+
+  /* ---- 倒计时 ---- */
+  var mEl = document.getElementById('RemainM');
+  var sEl = document.getElementById('RemainS');
+  var left = countdown;
+  mEl.textContent = '0';
+  sEl.textContent = String(left);
+
+  var iv = setInterval(function () {
+    left -= 1;
+    if (left <= 0) {
+      left = 0;
+      clearInterval(iv);
+    }
+    mEl.textContent = String(Math.floor(left / 60));
+    sEl.textContent = String(left % 60);
+  }, 1000);
+
+  /* ---- 提交：严格的必填校验 ---- */
+  window.toEvaluation = function (action) {
+    if (action !== 'submit') {
+      document.getElementById('result').textContent = '已保存草稿';
+      return;
+    }
+
+    var names = [];
+    document.querySelectorAll('input[type=radio]').forEach(function (r) {
+      if (names.indexOf(r.name) < 0) names.push(r.name);
+    });
+
+    var missing = names.filter(function (n) { return !state.answers[n]; });
+    var reasons = [];
+
+    if (missing.length) {
+      reasons.push('有 ' + missing.length + ' 题未作答：' + missing.join(', '));
+    }
+    if (!state.comment.trim()) {
+      reasons.push('评语为空');
+    }
+
+    // 校验是否真的选了 A（value 以 _1 结尾）
+    var notA = names.filter(function (n) {
+      return state.answers[n] && !/_1$/.test(state.answers[n]);
+    });
+    if (notA.length) {
+      reasons.push('有 ' + notA.length + ' 题未选 A：' + notA.join(', '));
+    }
+
+    var box = document.getElementById('result');
+    if (reasons.length) {
+      box.className = 'err';
+      box.textContent = '提交失败：\n' + reasons.join('\n');
+      window.__submitResult = { ok: false, reasons: reasons, answers: state.answers, comment: state.comment };
+      return;
+    }
+
+    // 模拟 layui 确认弹层
+    var layer = document.createElement('div');
+    layer.className = 'layui-layer';
+    layer.id = 'layerBox';
+    layer.innerHTML = '<div class="layui-layer-content">确认提交评估？</div>' +
+      '<div class="layui-layer-btn"><a class="layui-layer-btn0">确定</a><a class="layui-layer-btn1">取消</a></div>';
+    document.body.appendChild(layer);
+
+    layer.querySelector('.layui-layer-btn0').addEventListener('click', function () {
+      layer.remove();
+      box.className = '';
+      box.textContent = '提交成功！共 ' + names.length + ' 题，评语：' + state.comment;
+      window.__submitResult = { ok: true, answers: state.answers, comment: state.comment, count: names.length };
+    });
+    layer.querySelector('.layui-layer-btn1').addEventListener('click', function () {
+      layer.remove();
+      box.className = 'err';
+      box.textContent = '已取消提交';
+      window.__submitResult = { ok: false, reasons: ['用户取消'], answers: state.answers, comment: state.comment };
+    });
+  };
+
+  /* ---- 供测试读取 ---- */
+  window.__evalState = state;
+})();
+</script>
+</body>
+</html>
