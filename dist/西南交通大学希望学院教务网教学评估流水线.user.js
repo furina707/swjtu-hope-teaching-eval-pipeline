@@ -2,7 +2,7 @@
 // @name         西南交通大学希望学院教务网教学评估流水线
 // @namespace    https://scriptcat.org/zh-CN/script-show-page/4956
 // @version      1.3.0
-// @description  进入教学评估自动选 A、自动填评语、倒计时结束自动提交，并依次完成所有教师。有问题可以联系我 993264636
+// @description  进入教学评估自动选 A、自动填评语、倒计时结束自动提交，并依次完成所有教师。有问题可以联系我 1762603423
 // @author       furina707
 // @match        *://119.6.110.75:9007/student/teachingEvaluation/evaluation/index*
 // @match        *://119.6.110.75:9007/student/teachingEvaluation/teachingEvaluation/evaluationPage*
