@@ -50,8 +50,27 @@ npm run check   # 测试 + 构建
 
 ## 安装
 
-构建后把 `dist/西南交通大学希望学院教务网教学评估流水线.user.js` 拖进
-Tampermonkey / ScriptCat 即可，或直接新建脚本贴入内容。
+**直接安装**（需已装 Tampermonkey / ScriptCat）：
+
+```
+https://raw.githubusercontent.com/furina707/swjtu-hope-teaching-eval-pipeline/main/dist/swjtu-hope-eval-pipeline.user.js
+```
+
+打开上面的地址，脚本管理器会接管安装。也可以把
+[dist/swjtu-hope-eval-pipeline.user.js](dist/swjtu-hope-eval-pipeline.user.js)
+的内容新建脚本贴入。
+
+### ScriptCat 源代码同步
+
+ScriptCat 的「脚本管理 → 源代码同步」可以直接读这个 raw 地址：
+
+| 字段 | 值 |
+| --- | --- |
+| 同步地址 | `https://raw.githubusercontent.com/furina707/swjtu-hope-teaching-eval-pipeline/main/dist/swjtu-hope-eval-pipeline.user.js` |
+| 同步方式 | 自动同步 或 手动同步 均可 |
+| 脚本说明同步地址 | `https://raw.githubusercontent.com/furina707/swjtu-hope-teaching-eval-pipeline/main/README.md` |
+
+仓库里的 `dist/` 是入库的构建产物，所以这会直接拿到最新版本。
 
 ## 使用
 
