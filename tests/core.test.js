@@ -479,6 +479,13 @@ test('isLoginPage：URL 命中 /login', () => {
   assert.equal(Core.isLoginPage('http://119.6.110.75:9007/login?error=1', null), true);
 });
 
+test('isLoginPage：识别 invalidSession（真实掉线跳转，来自 index.jsp）', () => {
+  assert.equal(
+    Core.isLoginPage('http://119.6.110.75:9007/login?errorCode=invalidSession', null),
+    true
+  );
+});
+
 test('isLoginPage：评教页不算登录页', () => {
   assert.equal(
     Core.isLoginPage('http://119.6.110.75:9007/student/teachingEvaluation/evaluation/index', null),

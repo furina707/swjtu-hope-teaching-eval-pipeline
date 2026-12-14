@@ -67,10 +67,16 @@
    * 停留过久或服务端超时后会直接跳转 /login。脚本必须能识别这种情况，
    * 否则会继续在登录页上找按钮、空转，甚至误判成“全部完成”。
    *
+   * 真实机制（已从 index.jsp 源码确认）：
+   *   子框架 session 失效 → 服务端返回登录页 → 登录页脚本执行
+   *   `top.location.href = "/login?errorCode=invalidSession"`
+   * 所以 URL 里会出现 errorCode=invalidSession，这是最精确的判据。
+   *
    * 三重判据：URL 含 /login、页面上有密码框、标题是“登录”。
    */
   function isLoginPage(href, doc) {
     var url = String(href || '');
+    if (/errorCode\s*=\s*invalidSession/i.test(url)) return true;
     if (/\/login(\?|$|\/)/i.test(url)) return true;
 
     var d = doc || (typeof document !== 'undefined' ? document : null);
